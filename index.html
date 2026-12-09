@@ -101,10 +101,16 @@
                     <span>目標: <strong id="headerTargetKcal">2000</strong> kcal</span>
                 </button>
 
-                <!-- API 金鑰與資料備份設定按鈕 -->
+                <!-- 雲端同步狀態指示按鈕 -->
+                <button type="button" id="manualSyncBtn" class="hidden items-center gap-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium transition" title="點擊立即與 Google 試算表同步">
+                    <i id="syncStatusIcon" class="fa-solid fa-cloud-check"></i>
+                    <span id="syncStatusText" class="hidden sm:inline">已同步</span>
+                </button>
+
+                <!-- API 金鑰與雲端同步設定按鈕 -->
                 <button type="button" id="openApiModalBtn" class="relative flex items-center gap-1.5 bg-amberwarm-50 hover:bg-amberwarm-100 text-amberwarm-600 border border-amberwarm-200 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold transition">
-                    <i class="fa-solid fa-key"></i>
-                    <span>API 設定</span>
+                    <i class="fa-solid fa-gear"></i>
+                    <span>設定</span>
                     <span id="apiMissingDot" class="flex h-2.5 w-2.5">
                         <span class="animate-ping absolute inline-flex h-2.5 w-2.5 rounded-full bg-red-400 opacity-75"></span>
                         <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-500"></span>
@@ -436,13 +442,37 @@
                     </div>
                 </div>
 
+                <!-- Google 試算表自動雲端同步區塊 -->
+                <div class="bg-blue-50/60 rounded-2xl p-4 border border-blue-200/80 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <label for="gasUrlInput" class="text-xs font-bold text-stone-700 flex items-center gap-1.5">
+                            <i class="fa-solid fa-table text-blue-600"></i> Google 試算表自動同步 (GAS 網址)
+                        </label>
+                        <span id="gasStatusTag" class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-stone-200 text-stone-600">未啟用</span>
+                    </div>
+
+                    <input type="url" id="gasUrlInput" placeholder="貼上 https://script.google.com/macros/s/.../exec" class="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-xs font-mono text-stone-800 focus:outline-none focus:border-blue-500">
+
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <button type="button" id="pushLocalToCloudBtn" class="text-[11px] text-blue-700 hover:underline font-medium">
+                            <i class="fa-solid fa-cloud-arrow-up mr-0.5"></i> 將本機舊紀錄上傳覆蓋雲端
+                        </button>
+                        <div class="flex items-center gap-2">
+                            <button type="button" id="clearGasUrlBtn" class="text-xs text-stone-500 hover:text-red-600">停用</button>
+                            <button type="button" id="saveGasUrlBtn" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition">
+                                儲存並同步
+                            </button>
+                        </div>
+                    </div>
+                    <p class="text-[11px] text-stone-500 leading-relaxed">設定後，手機與電腦打開網頁會自動從 Google 試算表讀取最新紀錄，新增或刪除餐點也會自動寫入雲端。</p>
+                </div>
+
                 <!-- 手機與電腦資料備份／還原區塊 -->
                 <div class="bg-cream rounded-2xl p-4 border border-stone-200/80 space-y-2.5">
                     <div class="text-xs font-bold text-stone-700 flex items-center gap-1.5">
-                        <i class="fa-solid fa-cloud-arrow-up text-sage-600"></i> 跨裝置飲食紀錄備份與還原
+                        <i class="fa-solid fa-file-export text-sage-600"></i> 本機 JSON 檔案備份與還原
                     </div>
-                    <p class="text-[11px] text-stone-500">所有紀錄皆保存在目前裝置的瀏覽器中。若要在手機與電腦間同步，可匯出 JSON 備份檔再匯入。</p>
-                    <div class="grid grid-cols-2 gap-2 pt-1">
+                    <div class="grid grid-cols-2 gap-2 pt-0.5">
                         <button type="button" id="exportDataBtn" class="flex items-center justify-center gap-1.5 bg-white hover:bg-stone-100 text-stone-700 border border-stone-300 py-2 px-3 rounded-xl text-xs font-semibold transition">
                             <i class="fa-solid fa-download text-sage-600"></i> 匯出紀錄備份
                         </button>
@@ -465,14 +495,131 @@
     <script>
         /**
          * ==========================================
-         * Gemini API 設定與核心呼叫函式 (支援外部獨立運行)
+         * Gemini API 與 Google 試算表雲端同步設定
          * ==========================================
          */
         const STORAGE_KEY_API = "gemini_diet_api_key";
+        const STORAGE_KEY_GAS_URL = "gemini_diet_gas_url";
         const GEMINI_MODELS = ["gemini-3.8-flash", "gemini-2.5-flash"];
 
         function getSavedApiKey() {
             return (localStorage.getItem(STORAGE_KEY_API) || "").trim();
+        }
+
+        function getSavedGasUrl() {
+            return (localStorage.getItem(STORAGE_KEY_GAS_URL) || "").trim();
+        }
+
+        function setCloudSyncStatus(status) {
+            const btn = document.getElementById("manualSyncBtn");
+            const icon = document.getElementById("syncStatusIcon");
+            const text = document.getElementById("syncStatusText");
+            const tag = document.getElementById("gasStatusTag");
+
+            if (!getSavedGasUrl()) {
+                if (btn) {
+                    btn.classList.add("hidden");
+                    btn.classList.remove("flex");
+                }
+                if (tag) {
+                    tag.textContent = "未啟用";
+                    tag.className = "text-[11px] font-semibold px-2 py-0.5 rounded-md bg-stone-200 text-stone-600";
+                }
+                return;
+            }
+
+            if (btn) {
+                btn.classList.remove("hidden");
+                btn.classList.add("flex");
+            }
+            if (tag) {
+                tag.textContent = "雲端同步中";
+                tag.className = "text-[11px] font-semibold px-2 py-0.5 rounded-md bg-blue-100 text-blue-700";
+            }
+
+            if (status === "syncing") {
+                if (icon) icon.className = "fa-solid fa-arrows-rotate fa-spin";
+                if (text) text.textContent = "同步中...";
+            } else if (status === "error") {
+                if (icon) icon.className = "fa-solid fa-cloud-exclamation text-red-500";
+                if (text) text.textContent = "同步異常";
+            } else {
+                if (icon) icon.className = "fa-solid fa-cloud-arrow-up text-blue-600";
+                if (text) text.textContent = "已同步";
+            }
+        }
+
+        // 從 Google 試算表拉取最新資料
+        async function pullFromGoogleSheet(silent = false) {
+            const gasUrl = getSavedGasUrl();
+            if (!gasUrl) return;
+
+            setCloudSyncStatus("syncing");
+            try {
+                const res = await fetch(gasUrl);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
+
+                if (data.status === "success") {
+                    if (data.logs && typeof data.logs === "object") {
+                        // 保留本機現有縮圖（若有），並以試算表紀錄為主
+                        const localLogs = state.logs || {};
+                        Object.keys(data.logs).forEach(dateKey => {
+                            data.logs[dateKey].forEach(cloudItem => {
+                                const localMatch = (localLogs[dateKey] || []).find(l => l.id === cloudItem.id);
+                                if (localMatch && localMatch.thumbnail) {
+                                    cloudItem.thumbnail = localMatch.thumbnail;
+                                }
+                            });
+                        });
+                        state.logs = data.logs;
+                        saveLogsToStorage();
+                    }
+                    if (data.targets) {
+                        state.targets = { ...state.targets, ...data.targets };
+                        saveTargetsToStorage();
+                    }
+                    if (Array.isArray(data.quickTags) && data.quickTags.length > 0) {
+                        state.quickTags = data.quickTags;
+                        saveQuickTagsToStorage();
+                        renderQuickFillTags();
+                    }
+                    renderAll();
+                    setCloudSyncStatus("synced");
+                    if (!silent) showToast("已從 Google 試算表同步最新飲食紀錄！", "success");
+                } else {
+                    throw new Error(data.message || "讀取失敗");
+                }
+            } catch (err) {
+                console.error("雲端拉取失敗:", err);
+                setCloudSyncStatus("error");
+                if (!silent) showToast(`雲端同步失敗：${err.message}`, "error");
+            }
+        }
+
+        // 推送單筆操作或設定至 Google 試算表 (使用 text/plain 避開 GAS CORS 預檢限制)
+        async function pushToGoogleSheet(payloadObj) {
+            const gasUrl = getSavedGasUrl();
+            if (!gasUrl) return;
+
+            setCloudSyncStatus("syncing");
+            try {
+                const res = await fetch(gasUrl, {
+                    method: "POST",
+                    headers: { "Content-Type": "text/plain;charset=utf-8" },
+                    body: JSON.stringify(payloadObj)
+                });
+                const data = await res.json();
+                if (data.status === "success") {
+                    setCloudSyncStatus("synced");
+                } else {
+                    throw new Error(data.message || "寫入失敗");
+                }
+            } catch (err) {
+                console.error("雲端寫入失敗:", err);
+                setCloudSyncStatus("error");
+                showToast("背景同步至試算表失敗，請檢查 GAS 網址權限", "warning");
+            }
         }
 
         function updateApiKeyStatusUI() {
@@ -658,6 +805,7 @@
             const shortLabel = inputVal.length > 8 ? inputVal.slice(0, 8) + "…" : inputVal;
             state.quickTags.push({ icon: "⭐", label: shortLabel, text: inputVal });
             saveQuickTagsToStorage();
+            pushToGoogleSheet({ action: "saveSettings", quickTags: state.quickTags });
             renderQuickFillTags();
             showToast(`已將「${shortLabel}」加入常見快選！`, "success");
         };
@@ -884,6 +1032,7 @@
             }
             state.logs[state.currentDate].push(newEntry);
             saveLogsToStorage();
+            pushToGoogleSheet({ action: "addMeal", date: state.currentDate, item: newEntry });
 
             state.pendingAnalysis = null;
             document.getElementById("analysisResultCard").classList.add("hidden");
@@ -1007,6 +1156,7 @@ ${mealsSummary}
             const list = state.logs[state.currentDate] || [];
             state.logs[state.currentDate] = list.filter(item => item.id !== id);
             saveLogsToStorage();
+            pushToGoogleSheet({ action: "deleteMeal", id: id });
             renderAll();
             showToast("已刪除該筆飲食紀錄", "info");
         };
@@ -1165,9 +1315,12 @@ ${mealsSummary}
         function openApiSettingsModal() {
             const modal = document.getElementById("apiSettingsModal");
             const input = document.getElementById("apiKeyInput");
+            const gasInput = document.getElementById("gasUrlInput");
             input.value = getSavedApiKey();
             input.type = "password";
+            if (gasInput) gasInput.value = getSavedGasUrl();
             updateApiKeyStatusUI();
+            setCloudSyncStatus("synced");
             modal.classList.remove("hidden");
         }
 
@@ -1179,24 +1332,62 @@ ${mealsSummary}
         document.addEventListener("DOMContentLoaded", () => {
             loadStateFromStorage();
             updateApiKeyStatusUI();
+            setCloudSyncStatus("synced");
             renderQuickFillTags();
+
+            // 若有設定 Google 試算表同步，啟動時自動背景拉取最新資料
+            if (getSavedGasUrl()) {
+                pullFromGoogleSheet(true);
+            }
+
+            // 手動點擊頂部同步按鈕
+            document.getElementById("manualSyncBtn")?.addEventListener("click", () => {
+                pullFromGoogleSheet(false);
+            });
 
             // API 金鑰與備份設定彈窗控制
             const apiModal = document.getElementById("apiSettingsModal");
             const apiKeyInput = document.getElementById("apiKeyInput");
+            const gasUrlInput = document.getElementById("gasUrlInput");
 
             document.getElementById("openApiModalBtn").addEventListener("click", openApiSettingsModal);
             document.getElementById("closeApiModalBtn").addEventListener("click", () => apiModal.classList.add("hidden"));
 
-            document.getElementById("toggleApiKeyVisBtn").addEventListener("click", () => {
-                const icon = document.querySelector("#toggleApiKeyVisBtn i");
-                if (apiKeyInput.type === "password") {
-                    apiKeyInput.type = "text";
-                    icon.className = "fa-regular fa-eye-slash text-xs";
-                } else {
-                    apiKeyInput.type = "password";
-                    icon.className = "fa-regular fa-eye text-xs";
+            // Google 試算表 GAS 網址儲存與同步控制
+            document.getElementById("saveGasUrlBtn")?.addEventListener("click", async () => {
+                const url = gasUrlInput.value.trim();
+                if (!url || !url.startsWith("https://script.google.com/")) {
+                    showToast("請輸入正確的 Google Apps Script 網頁應用程式網址", "warning");
+                    return;
                 }
+                localStorage.setItem(STORAGE_KEY_GAS_URL, url);
+                setCloudSyncStatus("syncing");
+                apiModal.classList.add("hidden");
+                await pullFromGoogleSheet(false);
+            });
+
+            document.getElementById("clearGasUrlBtn")?.addEventListener("click", () => {
+                localStorage.removeItem(STORAGE_KEY_GAS_URL);
+                gasUrlInput.value = "";
+                setCloudSyncStatus("off");
+                showToast("已停用 Google 試算表自動同步", "info");
+            });
+
+            document.getElementById("pushLocalToCloudBtn")?.addEventListener("click", async () => {
+                const url = gasUrlInput.value.trim() || getSavedGasUrl();
+                if (!url) {
+                    showToast("請先貼上 GAS 網址再執行上傳", "warning");
+                    return;
+                }
+                localStorage.setItem(STORAGE_KEY_GAS_URL, url);
+                showToast("正在將本機所有紀錄上傳至試算表...", "info");
+                await pushToGoogleSheet({
+                    action: "syncAll",
+                    logs: state.logs,
+                    targets: state.targets,
+                    quickTags: state.quickTags
+                });
+                showToast("本機紀錄已完整上傳同步至 Google 試算表！", "success");
             });
 
             document.getElementById("pasteApiKeyBtn").addEventListener("click", async () => {
@@ -1332,6 +1523,7 @@ ${mealsSummary}
                 state.targets.protein = Math.max(10, Math.round(Number(document.getElementById("targetProteinInput").value) || 100));
                 state.targets.fat = Math.max(10, Math.round(Number(document.getElementById("targetFatInput").value) || 65));
                 saveTargetsToStorage();
+                pushToGoogleSheet({ action: "saveSettings", targets: state.targets });
                 renderAll();
                 targetModal?.classList.add("hidden");
                 showToast("每日營養目標已更新！", "success");
